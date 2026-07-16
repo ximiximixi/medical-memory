@@ -40,8 +40,17 @@ __azurite*.json
 __blobstorage*.json
 __blobstorage__/
 
-# Getting started example
-ragtest/
+# Local GraphRAG workspace
+# Keep reproducible source, prompts, tests, and example configuration under
+# ragtest/ in version control while excluding secrets and generated artifacts.
+ragtest/.env*
+ragtest/settings.yaml
+ragtest/config.yaml
+ragtest/listing.json
+ragtest/input/
+ragtest/output/
+ragtest/cache/
+ragtest/logs/
 .ragtest/
 .pipelines
 .pipeline

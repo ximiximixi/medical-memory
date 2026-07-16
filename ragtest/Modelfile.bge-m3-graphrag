@@ -1,0 +1,7 @@
+FROM bge-m3-original:latest
+
+# Ollama 0.32 defaults the physical embedding batch to 2048 tokens even
+# though bge-m3 exposes a larger context window. Some community reports are
+# 2050-2500 bge tokens, so raise the physical batch without changing the
+# model's context size.
+PARAMETER num_batch 4096

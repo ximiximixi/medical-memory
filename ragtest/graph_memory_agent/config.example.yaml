@@ -1,0 +1,47 @@
+agent:
+  namespace: medical-agent-v1
+  default_user_id: local-user
+  completion_model_id: default_completion_model
+  embedding_model_id: default_embedding_model
+  response_language: zh-CN
+  response_type: concise_with_citations
+
+knowledge_retrieval:
+  method: local
+  community_level: 2
+  max_sources: 8
+  max_entities: 20
+  max_relationships: 20
+
+memory:
+  backend: neo4j
+  uri: ${NEO4J_URI}
+  user: ${NEO4J_USER}
+  password: ${NEO4J_PASSWORD}
+  database: ${NEO4J_DATABASE}
+  vector_index: agent_memory_embedding
+  vector_dimensions: 1024
+  vector_top_k: 8
+  graph_hops: 2
+  recent_turns: 8
+  write_unresolved_questions: true
+  write_llm_hypotheses_as_facts: false
+  link_to_graphrag_entities: true
+
+generation:
+  target_completion_calls_per_turn: 1
+  structured_response: true
+  temperature: 0
+  require_citations_for_verified_claims: true
+
+consolidation:
+  summarize_after_turns: 20
+  deduplicate_entities: true
+  preserve_corrections: true
+  auto_verify_user_medical_claims: false
+
+privacy:
+  isolate_by_user: true
+  allow_memory_export: true
+  allow_memory_delete: true
+  log_raw_messages: false

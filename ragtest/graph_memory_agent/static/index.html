@@ -1,0 +1,141 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="基于 GraphRAG 与 Neo4j 图记忆的医疗知识问答 Agent">
+  <title>Medical Graph Agent</title>
+  <link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-mark" aria-hidden="true">G</span>
+        <div>
+          <strong>Medical Graph Agent</strong>
+          <span>GraphRAG × Neo4j Memory</span>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <span id="serviceStatus" class="service-status"><i></i>正在连接</span>
+        <button id="inspectorToggleBtn" class="button inspector-toggle" type="button" aria-expanded="false">证据 / 图记忆</button>
+        <button id="resetMemoryBtn" class="button button-danger-ghost" type="button">重置全部记忆</button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="conversation-panel">
+        <div class="panel-heading">
+          <div>
+            <span class="eyebrow">CONVERSATIONS</span>
+            <h2>对话</h2>
+          </div>
+          <button id="newConversationBtn" class="icon-button" type="button" title="新建对话" aria-label="新建对话">＋</button>
+        </div>
+        <div class="shared-memory-note">
+          <span class="pulse-dot"></span>
+          <div><strong>共享图记忆</strong><small>所有对话由同一个 Agent 记忆服务</small></div>
+        </div>
+        <nav id="conversationList" class="conversation-list" aria-label="对话列表"></nav>
+        <div class="layer-summary">
+          <div class="summary-title"><span>数据层</span><button id="refreshStatsBtn" type="button">刷新</button></div>
+          <div class="stat-grid">
+            <div><strong id="knowledgeNodeCount">—</strong><span>知识节点</span></div>
+            <div><strong id="knowledgeEdgeCount">—</strong><span>知识关系</span></div>
+            <div><strong id="memoryNodeCount">—</strong><span>记忆节点</span></div>
+            <div><strong id="memoryEdgeCount">—</strong><span>记忆关系</span></div>
+          </div>
+        </div>
+      </aside>
+
+      <section class="chat-panel">
+        <div class="chat-heading">
+          <div>
+            <span class="eyebrow">CURRENT THREAD</span>
+            <h1 id="currentConversationTitle">新对话</h1>
+          </div>
+          <button id="deleteConversationBtn" class="icon-button muted" type="button" title="删除当前对话" aria-label="删除当前对话">⌫</button>
+        </div>
+
+        <div id="messageList" class="message-list" aria-live="polite">
+          <div id="emptyState" class="empty-state">
+            <div class="empty-orbit"><span></span><i></i><b></b></div>
+            <h2>从知识图谱中寻找答案</h2>
+            <p>回答会展示实际检索证据；知识不足的问题会作为未解决记忆保存在 Neo4j，而不会伪装成事实。</p>
+            <div class="suggestions">
+              <button type="button">百日咳有哪些典型症状？</button>
+              <button type="button">哪些疾病可能导致持续性咳嗽？</button>
+              <button type="button">阿奇霉素通常与哪些治疗场景相关？</button>
+            </div>
+          </div>
+        </div>
+
+        <form id="composer" class="composer">
+          <textarea id="messageInput" rows="1" maxlength="8000" placeholder="询问当前知识图谱中的医疗问题…" aria-label="输入问题"></textarea>
+          <button id="sendBtn" class="send-button" type="submit"><span>发送</span><b aria-hidden="true">↑</b></button>
+          <div class="composer-meta"><span>Enter 发送 · Shift + Enter 换行</span><span>仅供知识参考，不能替代医生诊断</span></div>
+        </form>
+      </section>
+
+      <aside class="inspector-panel">
+        <div class="inspector-tabs" role="tablist">
+          <button class="tab active" data-tab="evidence" type="button" role="tab">检索证据</button>
+          <button class="tab" data-tab="graph" type="button" role="tab">图记忆</button>
+        </div>
+
+        <section id="evidenceTab" class="tab-content active">
+          <div class="inspector-intro">
+            <span class="eyebrow">RETRIEVAL TRACE</span>
+            <h2>本轮依据</h2>
+            <p id="evidenceSummary">发送问题后，这里会显示真正进入 GraphRAG 上下文的实体、关系、来源和社区报告。</p>
+          </div>
+          <div id="knowledgeStatus" class="knowledge-status neutral"><i></i><span>等待检索</span></div>
+          <div id="memoryHitSection" class="memory-hit-section hidden">
+            <h3>跨对话记忆命中</h3>
+            <div id="memoryHitList"></div>
+          </div>
+          <div id="evidenceList" class="evidence-list">
+            <div class="inspector-placeholder"><span>◎</span><p>证据将在回答完成后出现</p></div>
+          </div>
+        </section>
+
+        <section id="graphTab" class="tab-content graph-tab">
+          <div class="graph-toolbar">
+            <div><span class="eyebrow">NEO4J MEMORY</span><h2>图记忆视图</h2></div>
+            <div class="graph-actions">
+              <select id="graphLimit" aria-label="节点数量"><option value="150">150</option><option value="300" selected>300</option><option value="600">600</option></select>
+              <button id="fitGraphBtn" type="button">适配</button>
+              <button id="refreshGraphBtn" type="button">刷新</button>
+            </div>
+          </div>
+          <div class="graph-legend">
+            <span><i class="legend-conversation"></i>会话</span>
+            <span><i class="legend-memory"></i>记忆</span>
+            <span><i class="legend-evidence"></i>证据</span>
+            <span><i class="legend-knowledge"></i>知识实体</span>
+          </div>
+          <div id="graphStage" class="graph-stage">
+            <canvas id="memoryGraph" aria-label="图记忆可视化"></canvas>
+            <div id="graphLoading" class="graph-loading">加载图记忆…</div>
+            <div id="nodeDetails" class="node-details hidden"></div>
+          </div>
+          <p class="graph-help">问答与记忆变化后自动刷新 · 滚轮缩放 · 拖动画布 · 点击节点查看属性</p>
+        </section>
+      </aside>
+    </main>
+    <button id="inspectorBackdrop" class="inspector-backdrop" type="button" aria-label="关闭证据面板"></button>
+  </div>
+
+  <dialog id="confirmDialog" class="confirm-dialog">
+    <form method="dialog">
+      <span class="dialog-icon">!</span>
+      <h2 id="dialogTitle">确认操作</h2>
+      <p id="dialogMessage"></p>
+      <div><button value="cancel" class="button" type="submit">取消</button><button id="dialogConfirmBtn" value="confirm" class="button button-danger" type="submit">确认</button></div>
+    </form>
+  </dialog>
+  <div id="toast" class="toast" role="status"></div>
+  <script src="/static/app.js" defer></script>
+</body>
+</html>
