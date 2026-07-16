@@ -70,6 +70,9 @@ h1, h2, h3, p { margin-top: 0; }
 .panel-heading h2, .chat-heading h1 { margin: 4px 0 0; font-size: 18px; }
 .chat-heading { padding-inline: 28px; }
 .chat-heading h1 { max-width: 560px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-heading-actions { display: flex; align-items: center; gap: 10px; }
+.mode-control { display: flex; align-items: center; gap: 8px; padding: 5px 7px 5px 10px; border: 1px solid var(--line); border-radius: 9px; color: var(--muted); font-size: 9px; }
+.mode-control select { border: 0; outline: 0; background: #142a25; color: var(--text); border-radius: 6px; padding: 5px 7px; font-size: 10px; }
 
 .shared-memory-note { margin: 14px 12px 7px; padding: 11px; display: flex; gap: 10px; border: 1px solid rgba(78,225,173,.18); background: rgba(78,225,173,.055); border-radius: 12px; }
 .pulse-dot { width: 8px; height: 8px; margin-top: 4px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px rgba(78,225,173,.08); }

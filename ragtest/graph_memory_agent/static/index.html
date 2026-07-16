@@ -55,14 +55,23 @@
             <span class="eyebrow">CURRENT THREAD</span>
             <h1 id="currentConversationTitle">新对话</h1>
           </div>
-          <button id="deleteConversationBtn" class="icon-button muted" type="button" title="删除当前对话" aria-label="删除当前对话">⌫</button>
+          <div class="chat-heading-actions">
+            <label class="mode-control" for="answerMode">
+              <span>回答模式</span>
+              <select id="answerMode" aria-label="回答模式">
+                <option value="memory_augmented" selected>记忆增强</option>
+                <option value="strict_knowledge">严格知识</option>
+              </select>
+            </label>
+            <button id="deleteConversationBtn" class="icon-button muted" type="button" title="删除当前对话" aria-label="删除当前对话">⌫</button>
+          </div>
         </div>
 
         <div id="messageList" class="message-list" aria-live="polite">
           <div id="emptyState" class="empty-state">
             <div class="empty-orbit"><span></span><i></i><b></b></div>
             <h2>从知识图谱中寻找答案</h2>
-            <p>回答会展示实际检索证据；知识不足的问题会作为未解决记忆保存在 Neo4j，而不会伪装成事实。</p>
+            <p>严格知识模式只使用 GraphRAG 证据；记忆增强模式还会使用你之前明确告诉 Agent 的信息和对话历史。</p>
             <div class="suggestions">
               <button type="button">百日咳有哪些典型症状？</button>
               <button type="button">哪些疾病可能导致持续性咳嗽？</button>

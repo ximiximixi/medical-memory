@@ -1,8 +1,10 @@
 "use strict";
 
+const storedAnswerMode = window.localStorage.getItem("graphAgent.answerMode");
 const state = {
   conversations: [], currentId: null, busy: false,
   latestEvidence: [], latestMemoryHits: [], graphView: null,
+  answerMode: ["memory_augmented", "strict_knowledge"].includes(storedAnswerMode) ? storedAnswerMode : "memory_augmented",
 };
 
 const $ = (selector) => document.querySelector(selector);
@@ -10,6 +12,7 @@ const elements = {
   conversationList: $("#conversationList"), messageList: $("#messageList"),
   emptyState: $("#emptyState"), title: $("#currentConversationTitle"),
   input: $("#messageInput"), composer: $("#composer"), send: $("#sendBtn"),
+  answerMode: $("#answerMode"),
   evidenceList: $("#evidenceList"), evidenceSummary: $("#evidenceSummary"),
   knowledgeStatus: $("#knowledgeStatus"), memorySection: $("#memoryHitSection"),
   memoryList: $("#memoryHitList"), serviceStatus: $("#serviceStatus"),
@@ -120,7 +123,7 @@ function renderTurns(turns) {
     resetInspector();
     return;
   }
-  for (const turn of turns) appendMessage(turn.role, turn.content, {createdAt: turn.created_at, evidence: turn.evidence || []});
+  for (const turn of turns) appendMessage(turn.role, turn.content, {createdAt: turn.created_at, status: turn.knowledge_status, evidence: turn.evidence || [], mode: turn.answer_mode});
   elements.messageList.scrollTop = elements.messageList.scrollHeight;
   const lastAssistant = [...turns].reverse().find((turn) => turn.role === "assistant");
   if (lastAssistant?.evidence?.length) renderEvidence(lastAssistant.evidence, [], null);
@@ -141,10 +144,11 @@ function appendMessage(role, content, metadata = {}) {
     bubble.textContent = escapeText(content);
   }
   article.append(meta, bubble);
-  if (role === "assistant" && !metadata.pending && (metadata.status || metadata.evidence?.length)) {
+  if (role === "assistant" && !metadata.pending && (metadata.status || metadata.mode || metadata.evidence?.length)) {
     const badges = document.createElement("div");
     badges.className = "answer-badges";
     if (metadata.status) { const status = document.createElement("span"); status.textContent = statusLabel(metadata.status); badges.append(status); }
+    if (metadata.mode) { const mode = document.createElement("span"); mode.textContent = modeLabel(metadata.mode); badges.append(mode); }
     if (metadata.evidence?.length) { const evidence = document.createElement("span"); evidence.textContent = `${metadata.evidence.length} 条证据`; badges.append(evidence); }
     article.append(badges);
   }
@@ -154,6 +158,9 @@ function appendMessage(role, content, metadata = {}) {
 
 function statusLabel(status) {
   return ({supported: "证据充分", partial: "部分支持", unsupported: "知识不足", conflicted: "证据冲突"})[status] || "已回答";
+}
+function modeLabel(mode) {
+  return mode === "strict_knowledge" ? "严格知识" : "记忆增强";
 }
 function resetInspector() {
   elements.evidenceSummary.textContent = "发送问题后，这里会显示真正进入 GraphRAG 上下文的实体、关系、来源和社区报告。";
@@ -205,9 +212,9 @@ async function sendMessage(message) {
   appendMessage("user", message);
   appendMessage("assistant", "", {pending: true});
   try {
-    const result = await api("/api/chat", {method: "POST", body: JSON.stringify({conversation_id: state.currentId, message})});
+    const result = await api("/api/chat", {method: "POST", body: JSON.stringify({conversation_id: state.currentId, message, mode: state.answerMode})});
     $("#pendingMessage")?.remove();
-    appendMessage("assistant", result.answer, {status: result.knowledge_status, evidence: result.evidence});
+    appendMessage("assistant", result.answer, {status: result.knowledge_status, evidence: result.evidence, mode: result.answer_mode});
     renderEvidence(result.evidence, result.memory_hits, result.knowledge_status);
     if (result.unresolved_question_id) showToast("知识不足：问题已加入图记忆待补充");
     await Promise.all([
@@ -366,6 +373,12 @@ async function refreshGraphIfInitialized() {
 }
 
 elements.composer.addEventListener("submit", (event) => { event.preventDefault(); const message = elements.input.value; sendMessage(message); });
+elements.answerMode.value = state.answerMode;
+elements.answerMode.addEventListener("change", () => {
+  state.answerMode = elements.answerMode.value;
+  window.localStorage.setItem("graphAgent.answerMode", state.answerMode);
+  showToast(state.answerMode === "strict_knowledge" ? "已切换为严格知识模式" : "已切换为记忆增强模式");
+});
 elements.input.addEventListener("input", resizeInput);
 elements.input.addEventListener("keydown", (event) => {
   if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); elements.composer.requestSubmit(); }

@@ -32,6 +32,9 @@ FOR (n:AgentFeedback) REQUIRE n.key IS UNIQUE;
 CREATE INDEX agent_turn_conversation IF NOT EXISTS
 FOR (n:AgentTurn) ON (n.conversation_id);
 
+CREATE INDEX agent_turn_order IF NOT EXISTS
+FOR (n:AgentTurn) ON (n.turn_index);
+
 CREATE INDEX agent_memory_user IF NOT EXISTS
 FOR (n:AgentMemoryItem) ON (n.user_id);
 

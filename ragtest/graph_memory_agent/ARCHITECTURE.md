@@ -4,15 +4,15 @@
 
 ```mermaid
 flowchart LR
-    U["用户问题"] --> O["Agent Orchestrator"]
+    U["用户问题 + 回答模式"] --> O["Agent Orchestrator"]
     O --> K["GraphRAG 知识召回\nParquet + LanceDB"]
-    O --> M["Neo4j 图记忆召回\n向量 + 图遍历"]
+    O -->|仅记忆增强模式| M["Mem0 记忆召回\n语义 + 全文 + 实体信号"]
     K --> F["证据融合与充分性判断"]
     M --> F
     F --> L["DeepSeek 单次结构化生成"]
     L --> A["回答 + 引用 + 知识状态"]
     L --> W["Memory Writer"]
-    W --> N["Neo4j Agent* 记忆子图"]
+    W --> N["Mem0 neo4j_graph provider\nAgent* 记忆子图"]
     N -.只读关联.-> G["Neo4j GraphRAGEntity"]
 ```
 
@@ -22,6 +22,19 @@ flowchart LR
 - **图记忆层**：会话、问题、用户陈述、Agent 回答、候选实体、待验证主张和反馈，可写。
 
 GraphRAG 仍然通过 Parquet + LanceDB 工作。Neo4j 中的知识图谱主要用于图遍历、记忆关联和可视化，不取代当前 GraphRAG 检索链路。
+
+回答模式定义了每轮的读取边界：
+
+- `strict_knowledge`：不读取最近会话或 Mem0，只把当前问题交给 GraphRAG；无直接证据时明确回答不知道或没有相关信息。
+- `memory_augmented`：同时读取当前会话、跨对话 Mem0 记忆和 GraphRAG；个人信息与对话历史可由用户原话支持，医疗事实仍必须由 GraphRAG 支持。
+
+两种模式都会保存本轮记录。保存不改变当前轮的读取边界，只让以后选择记忆增强模式时可以召回。
+
+Mem0 是当前记忆生命周期的统一入口：Agent 通过 `Memory.search()` 召回，通过
+`Memory.add(..., infer=False)` 写入，并通过 `delete/reset` 维护生命周期。自定义
+`neo4j_graph` provider 实现 Mem0 的 `VectorStoreBase`，所以向量、文本和元数据仍然
+落在 Neo4j 的 `AgentMemory`/`AgentMemoryEntity` 节点，而不是 Qdrant。会话、证据、
+未解决问题以及到 `GraphRAGEntity` 的关系仍由 `MemoryRepository` 管理。
 
 ## 2. 单轮问答流程
 
@@ -33,14 +46,16 @@ sequenceDiagram
     participant RAG as GraphRAG
     participant LLM as DeepSeek
 
-    User->>Agent: message
-    Agent->>Memory: 最近会话 + 相似记忆 + 1~2 跳关联
+    User->>Agent: message + mode
+    opt memory_augmented
+        Agent->>Memory: Mem0 search + 最近会话
+        Memory-->>Agent: episodic / semantic memory
+    end
     Agent->>RAG: 本地知识召回
-    Memory-->>Agent: episodic / semantic memory
     RAG-->>Agent: entities / relationships / sources
     Agent->>LLM: 问题 + 融合证据 + 输出 JSON 约束
     LLM-->>Agent: answer + status + memory_candidates
-    Agent->>Memory: 写入 turn/question/claim/evidence links
+    Agent->>Memory: Mem0 add + turn/question/evidence links
     Agent-->>User: answer + citations + memory action
 ```
 
@@ -176,7 +191,8 @@ DeepSeek 输出经过 Pydantic 校验的 JSON Object：
 {
   "user_id": "local-user",
   "conversation_id": "optional-existing-id",
-  "message": "百日咳通过什么方式传播？"
+  "message": "百日咳通过什么方式传播？",
+  "mode": "memory_augmented"
 }
 ```
 
@@ -187,6 +203,7 @@ DeepSeek 输出经过 Pydantic 校验的 JSON Object：
   "conversation_id": "...",
   "turn_id": "...",
   "answer": "...",
+  "answer_mode": "memory_augmented",
   "knowledge_status": "supported",
   "evidence": [],
   "memory": {

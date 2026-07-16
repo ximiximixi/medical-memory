@@ -12,7 +12,6 @@ from neo4j import GraphDatabase
 from .models import EvidenceItem
 from .settings import Settings
 
-
 SCHEMA_STATEMENTS = (
     "CREATE CONSTRAINT agent_user_key IF NOT EXISTS "
     "FOR (n:AgentUser) REQUIRE n.key IS UNIQUE",
@@ -28,6 +27,7 @@ SCHEMA_STATEMENTS = (
     "FOR (n:AgentEvidence) REQUIRE n.key IS UNIQUE",
     "CREATE INDEX agent_turn_conversation IF NOT EXISTS "
     "FOR (n:AgentTurn) ON (n.conversation_id)",
+    "CREATE INDEX agent_turn_order IF NOT EXISTS FOR (n:AgentTurn) ON (n.turn_index)",
     "CREATE INDEX agent_memory_user IF NOT EXISTS "
     "FOR (n:AgentMemoryItem) ON (n.user_id)",
     "CREATE INDEX agent_question_status IF NOT EXISTS "
@@ -159,6 +159,36 @@ class MemoryRepository:
         )
         return bool(result.records[0]["exists"])
 
+    def get_conversation_title(self, conversation_id: str) -> str:
+        """Return the display title for one owned conversation."""
+        result = self.driver.execute_query(
+            """
+            MATCH (c:AgentConversation {key: $id, user_id: $user_id})
+            RETURN c.title AS title
+            LIMIT 1
+            """,
+            id=conversation_id,
+            user_id=self.settings.agent_user_id,
+            database_=self.settings.neo4j_database,
+        )
+        if not result.records:
+            raise KeyError("Conversation not found")
+        return str(result.records[0]["title"])
+
+    def get_conversation_memory_ids(self, conversation_id: str) -> list[str]:
+        """List Mem0 memory ids owned by a conversation before deletion."""
+        result = self.driver.execute_query(
+            """
+            MATCH (c:AgentConversation {key: $id, user_id: $user_id})
+                  -[:HAS_TURN]->(:AgentTurn)-[:CONSOLIDATED_AS]->(m:AgentMemory)
+            RETURN DISTINCT m.key AS id
+            """,
+            id=conversation_id,
+            user_id=self.settings.agent_user_id,
+            database_=self.settings.neo4j_database,
+        )
+        return [str(record["id"]) for record in result.records]
+
     def get_turns(self, conversation_id: str, limit: int = 100) -> list[dict[str, Any]]:
         """Load display turns for one conversation."""
         result = self.driver.execute_query(
@@ -171,9 +201,12 @@ class MemoryRepository:
               source_id: e.source_id, entity_title: e.entity_title
             } END) AS raw_evidence
             RETURN t.key AS id, t.role AS role, t.content AS content,
+                   t.answer_mode AS answer_mode,
+                   t.knowledge_status AS knowledge_status,
                    toString(t.created_at) AS created_at,
                    [item IN raw_evidence WHERE item IS NOT NULL] AS evidence
-            ORDER BY t.created_at ASC
+            ORDER BY t.created_at ASC,
+                     coalesce(t.turn_index, CASE t.role WHEN 'user' THEN 0 ELSE 1 END) ASC
             LIMIT $limit
             """,
             id=conversation_id,
@@ -183,16 +216,22 @@ class MemoryRepository:
         )
         return [dict(record) for record in result.records]
 
-    def get_recent_turns(self, conversation_id: str, limit: int) -> list[dict[str, Any]]:
+    def get_recent_turns(
+        self, conversation_id: str, limit: int
+    ) -> list[dict[str, Any]]:
         """Load recent current-conversation context in chronological order."""
         result = self.driver.execute_query(
             """
             MATCH (c:AgentConversation {key: $id})-[:HAS_TURN]->(t:AgentTurn)
             WHERE c.user_id = $user_id
-            WITH t ORDER BY t.created_at DESC LIMIT $limit
+            WITH t
+            ORDER BY t.created_at DESC,
+                     coalesce(t.turn_index, CASE t.role WHEN 'user' THEN 0 ELSE 1 END) DESC
+            LIMIT $limit
             RETURN t.role AS role, t.content AS content,
                    toString(t.created_at) AS created_at
-            ORDER BY t.created_at ASC
+            ORDER BY t.created_at ASC,
+                     coalesce(t.turn_index, CASE t.role WHEN 'user' THEN 0 ELSE 1 END) ASC
             """,
             id=conversation_id,
             user_id=self.settings.agent_user_id,
@@ -258,46 +297,45 @@ class MemoryRepository:
         conversation_id: str,
         question: str,
         answer: str,
-        embedding: list[float] | None,
+        memory_id: str,
         evidence: Iterable[EvidenceItem],
         knowledge_status: str,
+        answer_mode: str,
     ) -> dict[str, str | None]:
-        """Atomically store two turns and a cross-conversation memory item."""
+        """Attach turns and evidence to a memory already persisted by Mem0."""
         user_turn_id = str(uuid4())
         assistant_turn_id = str(uuid4())
-        memory_id = str(uuid4())
         unresolved_id = str(uuid4()) if knowledge_status == "unsupported" else None
-        memory_text = f"问题：{question}\n回答：{answer}"
         params = {
             "conversation_id": conversation_id,
             "user_id": self.settings.agent_user_id,
+            "namespace": self.settings.agent_namespace,
             "user_turn_id": user_turn_id,
             "assistant_turn_id": assistant_turn_id,
             "memory_id": memory_id,
             "question": question,
             "answer": answer,
-            "memory_text": memory_text,
-            "embedding": embedding,
             "status": knowledge_status,
+            "answer_mode": answer_mode,
         }
         self.driver.execute_query(
             """
             MATCH (c:AgentConversation {key: $conversation_id, user_id: $user_id})
+            MATCH (m:AgentMemory {key: $memory_id, user_id: $user_id})
+            OPTIONAL MATCH (c)-[:HAS_TURN]->(existing:AgentTurn)
+            WITH c, m, count(existing) AS next_turn_index
             CREATE (q:AgentTurn {
               key: $user_turn_id, role: 'user', content: $question,
               conversation_id: $conversation_id, user_id: $user_id,
+              namespace: $namespace, turn_index: next_turn_index,
               created_at: datetime()
             })
             CREATE (a:AgentTurn {
               key: $assistant_turn_id, role: 'assistant', content: $answer,
               knowledge_status: $status, conversation_id: $conversation_id,
-              user_id: $user_id, created_at: datetime()
-            })
-            CREATE (m:AgentMemory:AgentMemoryItem {
-              key: $memory_id, kind: 'exchange', text: $memory_text,
-              knowledge_status: $status, conversation_id: $conversation_id,
-              user_id: $user_id, embedding: $embedding,
-              created_at: datetime(), last_accessed_at: datetime(), access_count: 0
+              answer_mode: $answer_mode, user_id: $user_id,
+              namespace: $namespace, turn_index: next_turn_index + 1,
+              created_at: datetime()
             })
             MERGE (c)-[:HAS_TURN]->(q)
             MERGE (c)-[:HAS_TURN]->(a)
@@ -305,7 +343,9 @@ class MemoryRepository:
             MERGE (a)-[:CONSOLIDATED_AS]->(m)
             SET c.updated_at = datetime(),
                 c.title = CASE WHEN c.title = '新对话'
-                  THEN substring($question, 0, 28) ELSE c.title END
+                  THEN substring($question, 0, 28) ELSE c.title END,
+                m.knowledge_status = $status,
+                m.answer_mode = $answer_mode
             """,
             **params,
             database_=self.settings.neo4j_database,
@@ -336,7 +376,7 @@ class MemoryRepository:
                   key: row.key, kind: row.kind, title: row.title,
                   snippet: row.snippet, source_id: row.source_id,
                   entity_title: row.entity_title, payload_json: row.payload_json,
-                  created_at: datetime()
+                  namespace: $namespace, created_at: datetime()
                 })
                 MERGE (a)-[:SUPPORTED_BY]->(e)
                 MERGE (m)-[:GROUNDED_IN]->(e)
@@ -344,6 +384,7 @@ class MemoryRepository:
                 assistant_turn_id=assistant_turn_id,
                 memory_id=memory_id,
                 rows=evidence_rows,
+                namespace=self.settings.agent_namespace,
                 database_=self.settings.neo4j_database,
             )
         if entity_titles:
@@ -368,7 +409,7 @@ class MemoryRepository:
                 CREATE (u:AgentQuestion:AgentMemoryItem {
                   key: $unresolved_id, text: $question, status: 'unresolved',
                   conversation_id: $conversation_id, user_id: $user_id,
-                  embedding: $embedding, created_at: datetime()
+                  namespace: $namespace, created_at: datetime()
                 })
                 MERGE (q)-[:RAISED]->(u)
                 MERGE (m)-[:TRACKS]->(u)

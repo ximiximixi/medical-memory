@@ -75,7 +75,7 @@ async def get_turns(conversation_id: str, request: Request) -> list[dict]:
 async def delete_conversation(conversation_id: str, request: Request) -> dict:
     """Delete one conversation and its owned memories."""
     agent = get_agent(request)
-    deleted = await asyncio.to_thread(agent.memory.delete_conversation, conversation_id)
+    deleted = await agent.delete_conversation(conversation_id)
     if not deleted:
         raise HTTPException(status_code=404, detail="Conversation not found")
     return {"deleted": True}
@@ -88,11 +88,14 @@ async def chat(payload: ChatRequest, request: Request) -> ChatResponse:
         return await get_agent(request).chat(
             payload.conversation_id,
             payload.message.strip(),
+            payload.mode,
         )
     except KeyError as exc:
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except Exception as exc:
-        raise HTTPException(status_code=500, detail=f"Agent request failed: {exc}") from exc
+        raise HTTPException(
+            status_code=500, detail=f"Agent request failed: {exc}"
+        ) from exc
 
 
 @app.get("/api/memory/stats")
@@ -118,12 +121,14 @@ async def reset_memory(payload: MemoryResetRequest, request: Request) -> dict:
     if not payload.confirm:
         raise HTTPException(status_code=400, detail="Explicit confirmation is required")
     agent = get_agent(request)
-    deleted = await asyncio.to_thread(agent.memory.reset_memory)
+    deleted = await agent.reset_memory()
     return {"deleted_agent_nodes": deleted, "knowledge_graph_preserved": True}
 
 
 settings_for_static = Settings.from_env()
-app.mount("/static", StaticFiles(directory=settings_for_static.static_dir), name="static")
+app.mount(
+    "/static", StaticFiles(directory=settings_for_static.static_dir), name="static"
+)
 
 
 @app.get("/", include_in_schema=False)
