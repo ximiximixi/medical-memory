@@ -242,6 +242,9 @@ def _create_base_completions(
         "api_version": model_config.api_version,
         **model_config.call_args,
     }
+    force_json_object_response_format = bool(
+        base_args.pop("force_json_object_response_format", False)
+    )
 
     if model_config.auth_method == AuthMethod.AzureManagedIdentity:
         base_args["azure_ad_token_provider"] = get_bearer_token_provider(
@@ -259,7 +262,10 @@ def _create_base_completions(
         if model_config.mock_responses and mock_response is not None:
             new_args["mock_response"] = mock_response
 
-        if json_object and "response_format" not in new_args:
+        if (json_object and "response_format" not in new_args) or (
+            force_json_object_response_format
+            and new_args.get("response_format") is not None
+        ):
             new_args["response_format"] = {"type": "json_object"}
 
         response = litellm.completion(
@@ -285,7 +291,10 @@ def _create_base_completions(
         if model_config.mock_responses and mock_response is not None:
             new_args["mock_response"] = mock_response
 
-        if json_object and "response_format" not in new_args:
+        if (json_object and "response_format" not in new_args) or (
+            force_json_object_response_format
+            and new_args.get("response_format") is not None
+        ):
             new_args["response_format"] = {"type": "json_object"}
 
         response = await litellm.acompletion(
