@@ -14,7 +14,8 @@ knowledge_retrieval:
   max_relationships: 20
 
 memory:
-  backend: neo4j
+  framework: mem0
+  backend: neo4j_graph
   uri: ${NEO4J_URI}
   user: ${NEO4J_USER}
   password: ${NEO4J_PASSWORD}
@@ -22,6 +23,8 @@ memory:
   vector_index: agent_memory_embedding
   vector_dimensions: 1024
   vector_top_k: 8
+  search_threshold: 0.1
+  collection: agent_memory
   graph_hops: 2
   recent_turns: 8
   write_unresolved_questions: true
@@ -30,7 +33,8 @@ memory:
 
 generation:
   target_completion_calls_per_turn: 1
-  structured_response: true
+  mem0_infer: false
+  structured_response: false
   temperature: 0
   require_citations_for_verified_claims: true
 

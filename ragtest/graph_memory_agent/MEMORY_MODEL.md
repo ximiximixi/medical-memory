@@ -6,7 +6,7 @@
 |---|---|---|
 | `AgentUser` | 用户记忆边界 | `key`, `user_id`, `created_at` |
 | `AgentConversation` | 一次连续会话 | `key`, `conversation_id`, `summary`, `created_at` |
-| `AgentTurn` | 用户或 Agent 的一轮消息 | `key`, `turn_id`, `role`, `content`, `created_at` |
+| `AgentTurn` | 用户或 Agent 的一轮消息 | `key`, `role`, `content`, `turn_index`, `answer_mode`, `created_at` |
 | `AgentMemory` | 一轮问答形成的跨对话长期记忆 | `key`, `text`, `knowledge_status`, `embedding` |
 | `AgentQuestion` | 规范化问题 | `key`, `text`, `status`, `ask_count`, `embedding` |
 | `AgentMemoryEntity` | 只存在于记忆层的实体或别名 | `key`, `canonical_name`, `entity_type`, `status`, `embedding` |
@@ -15,6 +15,11 @@
 | `AgentFeedback` | 用户赞同、纠错或否定 | `key`, `kind`, `content`, `created_at` |
 
 需要参与向量召回的节点同时增加公共标签 `AgentMemoryItem`。当前 MVP 直接召回 `AgentMemory`；`AgentQuestion` 用于跟踪未解决问题。
+
+`AgentMemory` 和 `AgentMemoryEntity` 同时带 `Mem0MemoryItem` 标签及
+`collection_name`、`payload_json`。这些字段由 Mem0 的 `neo4j_graph` provider 管理；
+原有 `Agent*` 标签和关系继续作为图查询与可视化的稳定接口。旧版没有
+`collection_name` 的 `AgentMemory` 会在 provider 初始化时原地补齐，不复制节点。
 
 ## 2. 与现有知识图谱的关系
 

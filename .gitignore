@@ -30,7 +30,11 @@ build.zip
 
 .turbo
 
-__pycache__
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
 
 .pipeline
 
@@ -50,10 +54,21 @@ ragtest/listing.json
 ragtest/input/
 ragtest/output/
 ragtest/cache/
+ragtest/.mem0/
 ragtest/logs/
+ragtest/graph_memory_agent/**/*.db
+ragtest/graph_memory_agent/**/*.db-*
 .ragtest/
 .pipelines
 .pipeline
+
+# Vendored Mem0 runtime allowlist. The Agent needs only the Python package and
+# packaging/license metadata, not Mem0's docs, examples, apps, tests or caches.
+ragtest/graph_memory_agent/mem0-main/*
+!ragtest/graph_memory_agent/mem0-main/mem0/
+!ragtest/graph_memory_agent/mem0-main/pyproject.toml
+!ragtest/graph_memory_agent/mem0-main/README.md
+!ragtest/graph_memory_agent/mem0-main/LICENSE
 
 
 # mkdocs

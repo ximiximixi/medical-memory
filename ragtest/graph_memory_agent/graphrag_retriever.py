@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from pathlib import Path
 from typing import Any
 
 import graphrag.api as graphrag_api
@@ -12,7 +13,7 @@ from graphrag.data_model.data_reader import DataReader
 from graphrag_storage import create_storage
 from graphrag_storage.tables.table_provider_factory import create_table_provider
 
-from .models import EvidenceItem
+from .models import AnswerMode, EvidenceItem
 from .settings import Settings
 
 
@@ -47,12 +48,26 @@ class GraphRAGRetriever:
         question: str,
         recent_turns: list[dict[str, Any]],
         memory_hits: list[dict[str, Any]],
+        mode: AnswerMode = AnswerMode.MemoryAugmented,
     ) -> tuple[str, list[EvidenceItem], str]:
         """Retrieve and answer with one GraphRAG completion call."""
-        augmented_query = self._build_query(question, recent_turns, memory_hits)
+        query = (
+            question.strip()
+            if mode == AnswerMode.StrictKnowledge
+            else self._build_query(question, recent_turns, memory_hits)
+        )
+        query_config = self.config.model_copy(deep=True)
+        prompt_name = (
+            "strict_knowledge_search.txt"
+            if mode == AnswerMode.StrictKnowledge
+            else "memory_augmented_search.txt"
+        )
+        query_config.local_search.prompt = str(
+            Path(__file__).resolve().parent / "prompts" / prompt_name
+        )
         async with self._query_lock:
             answer, context_data = await graphrag_api.local_search(
-                config=self.config,
+                config=query_config,
                 entities=self.tables["entities"],
                 communities=self.tables["communities"],
                 community_reports=self.tables["community_reports"],
@@ -60,8 +75,12 @@ class GraphRAGRetriever:
                 relationships=self.tables["relationships"],
                 covariates=self.tables["covariates"],
                 community_level=self.settings.community_level,
-                response_type="简洁、严谨的中文回答，结论后标注数据引用",
-                query=augmented_query,
+                response_type=(
+                    "简洁、严格、有直接证据引用的中文回答"
+                    if mode == AnswerMode.StrictKnowledge
+                    else "简洁、清楚区分记忆依据与知识证据的中文回答"
+                ),
+                query=query,
                 verbose=False,
             )
         evidence = serialize_evidence(context_data)
@@ -75,27 +94,22 @@ class GraphRAGRetriever:
         memory_hits: list[dict[str, Any]],
     ) -> str:
         """Add bounded memory while distinguishing it from trusted evidence."""
-        sections = [f"当前问题：{question.strip()}"]
+        sections = [f"【当前问题】\n{question.strip()}"]
         if recent_turns:
             lines = [
-                f"- {'用户' if turn['role'] == 'user' else '助手'}：{turn['content'][:600]}"
+                f"- {'用户原话' if turn['role'] == 'user' else '历史助手回答'}：{turn['content'][:600]}"
                 for turn in recent_turns[-8:]
             ]
-            sections.append(
-                "当前会话上下文（用于理解指代，不属于知识证据）：\n" + "\n".join(lines)
-            )
+            sections.append("【当前会话记忆】\n" + "\n".join(lines))
         if memory_hits:
             lines = [
-                f"- 来自对话《{hit['conversation_title']}》：{hit['text'][:800]}"
+                f"- 来自对话《{hit['conversation_title']}》：\n{hit['text'][:1000]}"
                 for hit in memory_hits[:6]
             ]
-            sections.append(
-                "跨对话图记忆（仅代表历史问答，若冲突必须以本次检索证据为准）：\n"
-                + "\n".join(lines)
-            )
+            sections.append("【跨对话长期记忆】\n" + "\n".join(lines))
         sections.append(
-            "请直接回答当前问题。只能把 GraphRAG 检索数据作为医学事实依据；"
-            "如果数据不足，请明确指出不足，不要用模型自身知识补全。"
+            "【回答要求】\n请只回答当前问题。个人信息和对话历史可依据用户原话与记忆；"
+            "医疗事实必须依据 GraphRAG 数据。"
         )
         return "\n\n".join(sections)
 
@@ -123,7 +137,9 @@ def clean_value(value: Any, max_chars: int = 1200) -> Any:
     return value
 
 
-def serialize_evidence(context_data: Any, per_kind_limit: int = 5) -> list[EvidenceItem]:
+def serialize_evidence(
+    context_data: Any, per_kind_limit: int = 5
+) -> list[EvidenceItem]:
     """Keep only rows that GraphRAG actually placed in the completion context."""
     if not isinstance(context_data, dict):
         return []
@@ -141,10 +157,14 @@ def serialize_evidence(context_data: Any, per_kind_limit: int = 5) -> list[Evide
                 for column in frame.columns
                 if column != "in_context" and clean_value(row[column]) is not None
             }
-            source_id = str(payload.get("id")) if payload.get("id") is not None else None
+            source_id = (
+                str(payload.get("id")) if payload.get("id") is not None else None
+            )
             entity_title = None
             if kind == "entities":
-                entity_title = str(payload.get("title") or payload.get("entity") or "") or None
+                entity_title = (
+                    str(payload.get("title") or payload.get("entity") or "") or None
+                )
             if kind == "relationships":
                 title = f"{payload.get('source', '?')} → {payload.get('target', '?')}"
             else:
@@ -161,15 +181,17 @@ def serialize_evidence(context_data: Any, per_kind_limit: int = 5) -> list[Evide
                 or payload.get("content")
                 or title
             )
-            items.append(EvidenceItem(
-                key=f"{kind}:{source_id or row_index}",
-                kind=kind,
-                title=title[:240],
-                snippet=snippet[:1200],
-                source_id=source_id,
-                entity_title=entity_title,
-                payload=payload,
-            ))
+            items.append(
+                EvidenceItem(
+                    key=f"{kind}:{source_id or row_index}",
+                    kind=kind,
+                    title=title[:240],
+                    snippet=snippet[:1200],
+                    source_id=source_id,
+                    entity_title=entity_title,
+                    payload=payload,
+                )
+            )
     return items
 
 

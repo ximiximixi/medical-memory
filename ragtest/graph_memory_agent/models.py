@@ -2,9 +2,17 @@
 
 from __future__ import annotations
 
+from enum import StrEnum
 from typing import Any
 
 from pydantic import BaseModel, Field
+
+
+class AnswerMode(StrEnum):
+    """Explicit trust boundary for one Agent answer."""
+
+    StrictKnowledge = "strict_knowledge"
+    MemoryAugmented = "memory_augmented"
 
 
 class ConversationCreate(BaseModel):
@@ -18,6 +26,7 @@ class ChatRequest(BaseModel):
 
     conversation_id: str
     message: str = Field(min_length=1, max_length=8000)
+    mode: AnswerMode = AnswerMode.MemoryAugmented
 
 
 class MemoryResetRequest(BaseModel):
@@ -53,6 +62,7 @@ class ChatResponse(BaseModel):
     """Complete answer plus transparent retrieval metadata."""
 
     answer: str
+    answer_mode: AnswerMode
     conversation_id: str
     assistant_turn_id: str
     knowledge_status: str
